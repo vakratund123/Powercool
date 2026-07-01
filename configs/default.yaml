@@ -1,0 +1,370 @@
+# =============================================================================
+# Control Intelligence — Default Configuration
+# AI7 Private Limited
+# =============================================================================
+# Every number in this file has a physical or empirical basis.
+# Change here; never hardcode in source.
+
+# ---------------------------------------------------------------------------
+# ENVIRONMENT
+# ---------------------------------------------------------------------------
+environment:
+  name: "DataCenterEnv-v1"
+
+  # Physical layout
+  n_racks: 1                    # Start: 1, Phase2: 5, Phase3: 10, Phase4: 100
+  n_rows: 1                     # Rows of racks
+  racks_per_row: 10             # Maximum racks per row
+  rack_units: 42                # Standard 42U rack
+  rack_depth_m: 1.000           # 1000 mm (EIA-310)
+  rack_width_m: 0.600           # 600 mm (EIA-310)
+  rack_height_m: 2.000          # ~42U
+
+  # Simulation timestep
+  dt_seconds: 30.0              # 30-second control interval
+  max_episode_steps: 720        # 6 hours / 30s = 720 steps
+  sim_speedup_target: 10.0      # Must run ≥10× real-time
+
+# ---------------------------------------------------------------------------
+# COOLING PHYSICS
+# Ref: ASHRAE TC9.9 "Thermal Guidelines for Data Processing Environments" (4th ed.)
+# Ref: Incropera "Fundamentals of Heat and Mass Transfer" 7th ed.
+# ---------------------------------------------------------------------------
+cooling:
+  # Air properties (at 25°C, 1 atm)
+  Cp_air_J_per_kgK: 1005.0     # Specific heat of air [J/(kg·K)]
+  rho_air_kg_per_m3: 1.200     # Air density at 25°C [kg/m³]
+
+  # Rack thermal zone volume
+  # Each rack zone: 0.6m × 1.0m × 2.0m = 1.2 m³ (hot aisle portion)
+  rack_zone_volume_m3: 1.2     # Volume of air in rack thermal zone [m³]
+
+  # ASHRAE A2 thermal envelope limits
+  max_inlet_temp_C: 27.0        # ASHRAE A2 max inlet [°C]
+  min_inlet_temp_C: 15.0        # Practical lower bound [°C]
+  max_outlet_temp_C: 45.0       # Max allowable exhaust [°C]
+  hotspot_alarm_C: 40.0         # Hotspot alarm threshold [°C]
+  thermal_runaway_C: 55.0       # Catastrophic threshold [°C]
+
+  # CRAC unit parameters
+  # Ref: Liebert DS series typical specs
+  crac_capacity_kW: 30.0        # Nominal cooling capacity [kW]
+  crac_min_setpoint_C: 16.0    # Min supply air setpoint [°C]
+  crac_max_setpoint_C: 26.0    # Max supply air setpoint [°C]
+  crac_default_setpoint_C: 21.0
+  crac_cop_nominal: 3.0         # COP at nominal conditions (Carnot-bounded)
+  # COP model: COP = cop_nominal × (T_cold / (T_hot - T_cold)) / (T_cold_nom / (T_hot_nom - T_cold_nom))
+  crac_T_cold_nom_K: 294.15    # 21°C in Kelvin
+  crac_T_hot_nom_K: 318.15     # 45°C in Kelvin
+
+  # Fan parameters
+  # Ref: Delta Electronics server fan curves (generic)
+  fan_min_speed_pct: 20.0       # Mechanical minimum [%]
+  fan_max_speed_pct: 100.0
+  fan_default_speed_pct: 50.0
+  # Max volumetric flow at 0 static pressure (per rack, dual fans)
+  fan_Q_max_m3_per_s: 1.2      # ~2500 CFM for a dense server rack
+  fan_power_coeff: 0.0015       # Power [kW] = coeff × speed_pct^3 (affinity laws)
+  # Ref: Fan affinity law: power ∝ speed^3
+
+  # Coolant (chilled water loop)
+  coolant_flow_min_L_per_min: 10.0
+  coolant_flow_max_L_per_min: 50.0
+  coolant_flow_default_L_per_min: 30.0
+  coolant_supply_temp_C: 12.0   # Chilled water supply temperature
+
+  # Humidity
+  humidity_min_pct: 20.0        # ASHRAE A2 minimum
+  humidity_max_pct: 80.0        # ASHRAE A2 maximum
+  humidity_nominal_pct: 45.0
+
+  # PUE target
+  pue_target: 1.4               # ASHRAE/Green Grid target
+  pue_best_in_class: 1.2        # Industry leaders (Google, Meta)
+
+  # Thermal mass factor (thermal inertia of rack equipment)
+  # Accounts for steel chassis, PCBs, heatsinks
+  thermal_mass_factor: 250.0    # Effective mass multiplier on air mass (approx 360kg steel equivalent)
+
+# ---------------------------------------------------------------------------
+# POWER PHYSICS
+# Ref: IEEE 1159-2019 Power Quality, IEEE 1184-2006 UPS Guide
+# Ref: ASHRAE DC Power white paper
+# ---------------------------------------------------------------------------
+power:
+  # Server hardware TDP values (modern AI compute rack, India deployment)
+  # Ref: NVIDIA H100 SXM TDP: 700W, AMD EPYC 9654: 360W
+  cpu_tdp_W: 400.0              # Per CPU socket TDP [W]
+  gpu_tdp_W: 700.0              # Per GPU TDP [W] (H100-class)
+  mem_tdp_W_per_DIMM: 10.0     # Per memory DIMM [W]
+  storage_tdp_W: 20.0           # Per NVMe drive [W]
+
+  # Default server configuration per rack
+  cpus_per_server: 2
+  gpus_per_server: 8            # GPU server (AI workload)
+  dimms_per_server: 24
+  nvme_per_server: 4
+  servers_per_rack: 4           # Dense GPU servers in 42U rack
+  
+  # Power density limits
+  max_rack_power_kW: 20.0       # Hard limit per rack [kW]
+  typical_rack_power_kW: 10.0   # Nominal operating [kW]
+  min_rack_power_kW: 1.0        # Idle floor
+
+  # UPS parameters
+  # Ref: Eaton 9395P series typical specs
+  ups_capacity_kW: 500.0        # UPS output capacity [kW]
+  battery_capacity_kWh: 50.0    # Battery energy capacity [kWh]
+  battery_soc_initial_pct: 90.0 # Initial state of charge [%]
+  battery_soc_min_pct: 20.0     # Emergency reserve floor [%]
+  battery_soc_critical_pct: 10.0 # Critical penalty threshold [%]
+  battery_charge_rate_kW: 25.0  # Max charge power [kW]
+  battery_discharge_rate_kW: 100.0 # Max discharge power [kW]
+  battery_round_trip_efficiency: 0.92  # Charge/discharge efficiency
+
+  # Grid parameters (India 3-phase supply)
+  grid_voltage_V: 415.0         # 3-phase line-to-line [V]
+  grid_frequency_Hz: 50.0       # Nominal frequency
+  grid_frequency_tolerance_Hz: 2.0  # ±2 Hz variation
+  grid_voltage_tolerance_pct: 10.0  # ±10% voltage variation
+  power_factor_target: 0.95     # Minimum acceptable power factor
+
+  # ToD tariff (BESCOM Karnataka, approximate, ₹/kWh)
+  # Ref: BESCOM Tariff Order 2023-24
+  tariff_peak_rs_per_kWh: 8.50  # Peak hours (18:00–22:00)
+  tariff_offpeak_rs_per_kWh: 5.20  # Off-peak (22:00–06:00)
+  tariff_daytime_rs_per_kWh: 6.80  # Daytime (06:00–18:00)
+
+  # Carbon intensity (India grid, CEA 2023 approximate)
+  # Ref: Central Electricity Authority, National Electricity Plan 2023
+  carbon_intensity_peak_gCO2_per_kWh: 820.0   # Coal-heavy peak
+  carbon_intensity_offpeak_gCO2_per_kWh: 650.0 # More renewable
+  carbon_intensity_daytime_gCO2_per_kWh: 720.0
+
+# ---------------------------------------------------------------------------
+# NETWORKING PHYSICS
+# Ref: Kleinrock "Queuing Systems" Vol 1 (1975)
+# Ref: NVIDIA NCCL All-Reduce analysis: https://images.nvidia.com/events/sc15/pdfs/NCCL-Woolley.pdf
+# ---------------------------------------------------------------------------
+networking:
+  # Physical topology
+  n_tor_switches: 1             # Top-of-rack switches (1 per rack)
+  n_spine_switches: 2           # Spine layer
+  ports_per_tor: 48             # Standard 48-port ToR switch
+
+  # Link capacities [Gbps]
+  server_uplink_Gbps: 25.0     # Server to ToR (25GbE typical)
+  tor_uplink_Gbps: 100.0        # ToR to Spine (100GbE)
+  spine_capacity_Gbps: 400.0    # Spine-to-spine
+
+  # M/M/1/K queue model per switch port
+  # Ref: Kleinrock eq. 3.26 for finite buffer M/M/1/K
+  queue_buffer_K: 1000          # Max queue depth (packets)
+  packet_size_bytes: 1500       # MTU Ethernet
+  # Service rate: link_capacity / packet_size
+  # e.g., 25Gbps / 1500B = ~2.08M packets/sec
+
+  # Latency SLA
+  max_inference_latency_ms: 1.0  # P99 for inference traffic
+  max_training_latency_ms: 10.0  # Tolerable for all-reduce sync
+  max_storage_latency_ms: 0.5   # iSCSI/NFS replication
+
+  # Traffic model parameters
+  # Background utilization follows diurnal pattern
+  traffic_load_day_pct: 70.0    # Daytime baseline utilization
+  traffic_load_night_pct: 30.0  # Nighttime baseline
+  traffic_burst_multiplier: 3.0 # Burst spike multiplier
+  traffic_burst_duration_steps: 10  # Duration of burst events
+
+  # All-reduce traffic model (distributed AI training)
+  # Ref: Ring-allreduce bandwidth: 2×(N-1)/N × model_size × iterations/time
+  allreduce_model_size_GB: 70.0  # Large language model parameter size
+  allreduce_iterations_per_step: 100
+  allreduce_efficiency: 0.85     # Real-world efficiency vs theoretical
+
+  # ECMP (Equal-Cost Multipath) configuration
+  ecmp_paths: 4                  # Number of equal-cost paths
+
+# ---------------------------------------------------------------------------
+# REWARD FUNCTION
+# ---------------------------------------------------------------------------
+reward:
+  # Domain weights
+  w_cooling: 0.40
+  w_power: 0.35
+  w_network: 0.25
+
+  # Cooling sub-rewards
+  alpha_hotspot: 1.0             # Penalty per °C above threshold
+  beta_pue: 0.5                  # Efficiency bonus coefficient
+
+  # Power sub-rewards
+  gamma_energy_cost: 0.001       # Cost scaling (₹ → reward units)
+  delta_carbon: 0.3              # Green bonus coefficient
+  epsilon_variance: 0.01         # Load variance penalty
+
+  # Network sub-rewards
+  zeta_latency: 2.0              # Latency penalty coefficient
+  eta_packet_loss: 5.0           # Packet loss penalty
+  theta_bandwidth: 0.5           # Bandwidth efficiency bonus
+
+  # Hard penalties
+  penalty_thermal_runaway: -10000.0
+  penalty_rack_power_exceeded: -1000.0
+  penalty_battery_critical: -500.0
+  penalty_sla_violated: -200.0
+
+  # Reward shaping — potential-based shaping
+  # Ref: Ng et al. "Policy Invariance Under Reward Transformations" ICML 1999
+  shaping_gamma: 0.99
+  shaping_pue_target: 1.4
+  shaping_temp_target: 25.0
+
+# ---------------------------------------------------------------------------
+# RL AGENT — Double DQN + Dueling + PER
+# ---------------------------------------------------------------------------
+agent:
+  # Network architecture
+  obs_encoding_dim: 512          # First hidden layer
+  hidden_dim: 256                # Shared representation
+  value_hidden_dim: 128          # Value stream hidden
+  advantage_hidden_dim: 128      # Advantage stream hidden
+
+  # Training hyperparameters
+  learning_rate: 3.0e-4          # Adam initial LR
+  lr_scheduler: "cosine"        # cosine annealing
+  lr_min: 1.0e-5                 # Cosine annealing minimum
+  batch_size: 256
+  gamma: 0.99                    # Discount factor
+  tau: 0.005                     # Soft target update coefficient
+  gradient_clip_norm: 1.0        # Max gradient norm
+
+  # Epsilon-greedy exploration
+  epsilon_start: 1.0
+  epsilon_end: 0.01
+  epsilon_decay_steps: 80000    # Steps to anneal epsilon
+
+  # Target network
+  target_update_freq: 1000       # Steps between hard/soft updates
+
+  # Replay buffer
+  replay_buffer_size: 1000000
+  replay_per_alpha: 0.6          # PER priority exponent
+  replay_per_beta_start: 0.4     # IS weight exponent (annealed to 1.0)
+  replay_per_beta_steps: 1000000 # Steps to anneal beta to 1.0
+  replay_per_epsilon: 1.0e-6     # Priority floor to avoid zero
+  learning_starts: 2000          # Steps before first gradient update
+
+# ---------------------------------------------------------------------------
+# TRAINING PIPELINE
+# ---------------------------------------------------------------------------
+training:
+  total_episodes: 150
+  eval_every_episodes: 10        # Evaluate and log every N episodes
+  checkpoint_every_episodes: 50  # Save checkpoint every N episodes
+  log_dir: "runs/"
+  checkpoint_dir: "checkpoints/"
+  results_dir: "results/"
+  seed: 42
+
+  # Curriculum phases
+  curriculum:
+    phase1:
+      start_episode: 0
+      end_episode: 100
+      n_racks: 10
+      active_domains: ["cooling", "power", "networking"]
+      load_variance: 0.5
+      fault_injection: true
+      fault_prob: 0.05
+
+    phase2:
+      start_episode: 100
+      end_episode: 300
+      n_racks: 10
+      active_domains: ["cooling", "power", "networking"]
+      load_variance: 0.5
+      fault_injection: true
+      fault_prob: 0.05
+
+    phase3:
+      start_episode: 300
+      end_episode: 500
+      n_racks: 10
+      active_domains: ["cooling", "power", "networking"]
+      load_variance: 0.5
+      fault_injection: true
+      fault_prob: 0.05
+
+    phase4:
+      start_episode: 500
+      end_episode: 99999
+      n_racks: 100
+      active_domains: ["cooling", "power", "networking"]
+      load_variance: 0.7
+      fault_injection: true
+      fault_prob: 0.15
+
+# ---------------------------------------------------------------------------
+# DTAD — Digital Twin Anomaly Detector
+# ---------------------------------------------------------------------------
+dtad:
+  # Mahalanobis distance threshold
+  mahalanobis_threshold: 3.0    # σ units
+  mahalanobis_warmup_steps: 100 # Steps before covariance is stable
+
+  # CUSUM parameters
+  # Ref: Page "Continuous Inspection Schemes" Biometrika 1954
+  cusum_k: 0.5                   # Allowable slack (half σ)
+  cusum_h: 5.0                   # Decision threshold
+  cusum_reset_on_alert: true
+
+  # Isolation Forest
+  # Ref: Liu et al. "Isolation Forest" ICDM 2008
+  iforest_n_estimators: 100
+  iforest_contamination: 0.05    # Expected anomaly fraction
+  iforest_fit_every_steps: 500   # Refit frequency
+
+  # Ensemble weights
+  ensemble_w_mahalanobis: 0.4
+  ensemble_w_cusum: 0.35
+  ensemble_w_iforest: 0.25
+  ensemble_alert_threshold: 0.6  # Weighted score to trigger alert
+
+  # Alert cooldown
+  alert_cooldown_steps: 10       # Min steps between repeated alerts
+
+# ---------------------------------------------------------------------------
+# FAULT INJECTION
+# ---------------------------------------------------------------------------
+faults:
+  cooling_failure:
+    prob: 0.02                   # Per-episode probability
+    duration_steps: 60           # ~30 minutes
+    crac_capacity_reduction: 0.5 # CRAC capacity drops to 50%
+
+  grid_outage:
+    prob: 0.01
+    duration_steps: 20           # ~10 minutes on battery
+    voltage_drop_pct: 100.0      # Full grid loss
+
+  network_congestion:
+    prob: 0.05
+    duration_steps: 15
+    traffic_multiplier: 3.0
+
+  rack_failure:
+    prob: 0.01
+    duration_steps: 10
+    power_spike_kW: 5.0          # Adjacent rack thermal load spike
+
+# ---------------------------------------------------------------------------
+# LOGGING
+# ---------------------------------------------------------------------------
+logging:
+  tensorboard: true
+  wandb: false
+  wandb_project: "control-intelligence"
+  wandb_entity: "ai7"
+  log_level: "INFO"
+  metrics_every_steps: 100       # Step-level metric logging frequency
